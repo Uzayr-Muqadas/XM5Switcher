@@ -33,12 +33,14 @@ The PC never controls the iPhone. It drops or restores its own A2DP and Hands-Fr
 |---|---|
 | PC idle for `IdleSecondsToRelease` (90s) and nothing playing on PC | → iPhone |
 | PC locked (Win+L) | → iPhone |
-| Continuous typing/mouse for `ActiveSecondsToClaim` (3s) | → PC |
+| Typing / clicking for `ActiveSecondsToClaim` (3s) within `ActiveWindowSeconds` (5s) | → PC |
 | Media started on PC while you're at it | → PC |
 | PC unlocked | → PC |
 | iPhone Shortcut `/phone` (media app opened) | → iPhone, PC input ignored for `PhoneGraceSeconds` |
 | iPhone Shortcut `/pc` (media app closed) | no switch by itself; ends any hold so PC use can take them back |
 | Ctrl+Alt+H or double-click tray icon | toggle, auto mode held |
+
+Plain mouse movement never counts as using the PC, so a nudged mouse won't take the headphones back. Only key presses, clicks and scrolling count (read passively via Raw Input, no hooks). A cooldown stops it flip-flopping.
 
 ## Setup
 
@@ -87,7 +89,9 @@ Leaving an app (even pulling down Notification Centre) doesn't switch the headph
 |---|---|---|
 | `DeviceName` | `WH-1000XM5` | Part of the headphones' Windows name |
 | `IdleSecondsToRelease` | 90 | Idle time before handing to the iPhone |
-| `ActiveSecondsToClaim` | 3 | Continuous use before the PC takes them back |
+| `ActiveSecondsToClaim` | 3 | Seconds of typing/clicking needed to take them back... |
+| `ActiveWindowSeconds` | 5 | ...within this window |
+| `CountMouseClicks` | true | Count clicks and scroll as activity (movement never counts) |
 | `CooldownSeconds` | 8 | Minimum gap between automatic switches |
 | `ManualHoldMinutes` | 10 | How long a hotkey/tray switch pauses auto mode |
 | `PhoneGraceSeconds` | 5 | After the iPhone takes over, PC input is ignored this long |
@@ -108,4 +112,4 @@ The tray icon shows who has the headphones: **blue with a monitor** for the PC, 
 
 ## Tech
 
-C# / .NET 6+, WinForms tray, Win32 SetupAPI + `IOCTL_KS_PROPERTY` (Bluetooth audio), `GetLastInputInfo`, WinRT `GlobalSystemMediaTransportControlsSessionManager`, raw `TcpListener` HTTP server.
+C# / .NET 6+, WinForms tray, Win32 SetupAPI + `IOCTL_KS_PROPERTY` (Bluetooth audio), Raw Input, `GetLastInputInfo`, WinRT `GlobalSystemMediaTransportControlsSessionManager`, raw `TcpListener` HTTP server.

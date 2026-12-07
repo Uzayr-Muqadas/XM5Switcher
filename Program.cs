@@ -11,7 +11,9 @@ internal sealed class Config
 {
     public string DeviceName { get; set; } = "WH-1000XM5";
     public double IdleSecondsToRelease { get; set; } = 90;   // PC idle this long -> hand to phone
-    public double ActiveSecondsToClaim { get; set; } = 3;    // sustained PC input this long -> take back
+    public double ActiveSecondsToClaim { get; set; } = 3;    // this many seconds of PC input...
+    public double ActiveWindowSeconds { get; set; } = 5;     // ...within this window -> take back
+    public bool CountMouseClicks { get; set; } = true;       // clicks/scroll count as activity (movement never does)
     public double CooldownSeconds { get; set; } = 8;         // minimum gap between auto switches
     public double ManualHoldMinutes { get; set; } = 10;      // auto mode pauses after a manual (hotkey/tray) switch
     public double PhoneGraceSeconds { get; set; } = 5;       // after the iPhone asks, ignore PC input this long
@@ -65,6 +67,8 @@ internal sealed class TrayApp : ApplicationContext
     readonly HotkeyWindow _hotkey;
     readonly SynchronizationContext _ui;
     readonly PhoneServer _phone;
+    readonly ActivityMonitor _activity;
+    readonly Queue<bool> _activeTicks = new();
     readonly Icon _iconPc = LoadIcon("pc.ico");
     readonly Icon _iconPhone = LoadIcon("phone.ico");
 
@@ -126,6 +130,8 @@ internal sealed class TrayApp : ApplicationContext
 
         _ = InitMediaAsync();
 
+        _activity = new ActivityMonitor(_cfg.CountMouseClicks);
+
         _phone = new PhoneServer(_cfg.PhonePort, _cfg.Token, RunPhoneCommandAsync, () => _state);
         try { _phone.Start(); }
         catch (Exception ex) { Notify($"iPhone listener failed on port {_cfg.PhonePort}: {ex.Message}"); }
@@ -146,7 +152,13 @@ internal sealed class TrayApp : ApplicationContext
     void Tick()
     {
         double idle = Idle.Seconds();
-        _activeStreak = idle < 1.0 ? _activeStreak + TickSeconds : 0;
+
+        // Deliberate input (keys, clicks, scroll; never plain mouse movement) in each tick,
+        // over a sliding window. Typing has natural gaps, so we need "enough" activity, not unbroken.
+        bool activeThisTick = _activity.MsSinceInput <= TickSeconds * 1000 + 50;
+        _activeTicks.Enqueue(activeThisTick);
+        while (_activeTicks.Count > (int)Math.Ceiling(_cfg.ActiveWindowSeconds / TickSeconds)) _activeTicks.Dequeue();
+        _activeStreak = _activeTicks.Count(a => a) * TickSeconds;
 
         if (!_autoItem.Checked || _locked) return;
         if (DateTime.UtcNow < _holdUntil) return;
@@ -157,9 +169,9 @@ internal sealed class TrayApp : ApplicationContext
         if (_state == Target.Phone)
         {
             // You started playing something on the PC while at it
-            if (pcPlaying && idle < 10)
+            if (pcPlaying && _activity.MsSinceInput < 10_000)
                 SwitchTo(Target.Pc, "media started on PC");
-            // You've been actively using the PC for a few seconds (not a single bump of the mouse)
+            // You've been actively using the PC (typing/clicking), not just a bumped mouse
             else if (_activeStreak >= _cfg.ActiveSecondsToClaim)
                 SwitchTo(Target.Pc, "you're using the PC");
         }
@@ -227,6 +239,7 @@ internal sealed class TrayApp : ApplicationContext
                 SwitchTo(Target.Phone, "iPhone asked");
                 _holdUntil = DateTime.UtcNow.AddSeconds(_cfg.PhoneGraceSeconds);
                 _activeStreak = 0;
+                _activeTicks.Clear();
                 break;
             case "pc":
                 // Leaving the app (incl. pulling down notifications) doesn't switch by itself.
@@ -254,6 +267,7 @@ internal sealed class TrayApp : ApplicationContext
         _state = target;
         _lastSwitch = DateTime.UtcNow;
         _activeStreak = 0;
+        _activeTicks.Clear();
         if (manual) _holdUntil = DateTime.UtcNow.AddMinutes(_cfg.ManualHoldMinutes);
 
         string label = target == Target.Pc ? "PC" : "phone";
@@ -339,6 +353,7 @@ internal sealed class TrayApp : ApplicationContext
         _phone.Stop();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _hotkey.Dispose();
+        _activity.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         base.ExitThreadCore();
