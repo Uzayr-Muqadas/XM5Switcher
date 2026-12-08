@@ -17,8 +17,7 @@
     <EmbeddedResource Include="Assets\phone.ico" LogicalName="phone.ico" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Update="config.json" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
+  <!-- config.json in the repo is a reference copy only. The app creates and keeps its own
+       config next to the exe, so rebuilding never overwrites your settings or Shortcut token. -->
 
 </Project>

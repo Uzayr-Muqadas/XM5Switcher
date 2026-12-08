@@ -1,6 +1,6 @@
 {
   "DeviceName": "WH-1000XM5",
-  "IdleSecondsToRelease": 90,
+  "IdleSecondsToRelease": 0,
   "ActiveSecondsToClaim": 3,
   "CooldownSeconds": 8,
   "ManualHoldMinutes": 10,

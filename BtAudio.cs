@@ -138,6 +138,86 @@ internal static class BtAudio
         [PreserveSig] int KsProperty(ref KSPROPERTY property, uint propertyLength, IntPtr data, uint dataLength, out uint bytesReturned);
     }
 
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr a, uint b, out IntPtr c);   // unused, keeps vtable order
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr a, uint b, out IntPtr c);     // unused
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, out IAudioSessionControl session);
+    }
+
+    [ComImport, Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl
+    {
+        [PreserveSig] int GetState(out int state); // 0 inactive, 1 active, 2 expired
+    }
+
+    /// <summary>
+    /// True if any app has an active audio stream on any playback or recording device:
+    /// sound playing, a Discord/Teams call (mic open), a game, etc.
+    /// </summary>
+    public static bool AnyAudioActive(out string where)
+    {
+        where = "";
+        try
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+            if (en.EnumAudioEndpoints(eAll, 1 /* DEVICE_STATE_ACTIVE */, out var col) < 0) return false;
+            col.GetCount(out uint n);
+            var iid = typeof(IAudioSessionManager2).GUID;
+            for (uint i = 0; i < n; i++)
+            {
+                if (col.Item(i, out var dev) < 0) continue;
+                if (dev.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out object mgrObj) < 0) continue;
+                if (((IAudioSessionManager2)mgrObj).GetSessionEnumerator(out var sessions) < 0) continue;
+                sessions.GetCount(out int count);
+                for (int j = 0; j < count; j++)
+                {
+                    if (sessions.GetSession(j, out var ctl) < 0) continue;
+                    if (ctl.GetState(out int state) >= 0 && state == 1)
+                    {
+                        where = FriendlyName(dev);
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { Log.Write($"AnyAudioActive failed: {ex.Message}"); }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the PC currently has an audio link to the headphones: true if any matching playback
+    /// endpoint is active, false if they exist but are disconnected, null if not found at all.
+    /// </summary>
+    public static bool? PcHasAudioLink(string match)
+    {
+        try
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+            if (en.EnumAudioEndpoints(0 /* eRender */, DEVICE_STATEMASK_ALL, out var col) < 0) return null;
+            col.GetCount(out uint n);
+            bool found = false;
+            for (uint i = 0; i < n; i++)
+            {
+                if (col.Item(i, out var dev) < 0) continue;
+                if (!FriendlyName(dev).Contains(match, StringComparison.OrdinalIgnoreCase)) continue;
+                found = true;
+                dev.GetState(out uint state);
+                if (state == 1 /* DEVICE_STATE_ACTIVE */) return true;
+            }
+            return found ? false : null;
+        }
+        catch { return null; }
+    }
+
     static readonly Guid IID_IDeviceTopology = typeof(IDeviceTopology).GUID;
     static readonly Guid IID_IKsControl = typeof(IKsControl).GUID;
 

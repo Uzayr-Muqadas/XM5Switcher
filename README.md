@@ -31,7 +31,7 @@ The PC never controls the iPhone. It drops or restores its own A2DP and Hands-Fr
 
 | Situation | Result |
 |---|---|
-| PC idle for `IdleSecondsToRelease` (90s) and nothing playing on PC | → iPhone |
+| PC idle for `IdleSecondsToRelease` and no app using audio or the mic (off by default) | → iPhone |
 | PC locked (Win+L) | → iPhone |
 | Typing / clicking for `ActiveSecondsToClaim` (3s) within `ActiveWindowSeconds` (5s) | → PC |
 | Media started on PC while you're at it | → PC |
@@ -88,7 +88,7 @@ Leaving an app (even pulling down Notification Centre) doesn't switch the headph
 | Key | Default | Meaning |
 |---|---|---|
 | `DeviceName` | `WH-1000XM5` | Part of the headphones' Windows name |
-| `IdleSecondsToRelease` | 90 | Idle time before handing to the iPhone |
+| `IdleSecondsToRelease` | 0 (off) | Idle time before handing to the iPhone. Never fires while any app is using audio or the mic (e.g. a Discord call) |
 | `ActiveSecondsToClaim` | 3 | Seconds of typing/clicking needed to take them back... |
 | `ActiveWindowSeconds` | 5 | ...within this window |
 | `CountMouseClicks` | true | Count clicks and scroll as activity (movement never counts) |

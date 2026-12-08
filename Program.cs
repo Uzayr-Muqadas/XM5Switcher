@@ -10,7 +10,7 @@ internal enum Target { Pc, Phone }
 internal sealed class Config
 {
     public string DeviceName { get; set; } = "WH-1000XM5";
-    public double IdleSecondsToRelease { get; set; } = 90;   // PC idle this long -> hand to phone
+    public double IdleSecondsToRelease { get; set; } = 0;    // PC idle this long -> hand to phone (0 = off, AirPods-style)
     public double ActiveSecondsToClaim { get; set; } = 3;    // this many seconds of PC input...
     public double ActiveWindowSeconds { get; set; } = 5;     // ...within this window -> take back
     public bool CountMouseClicks { get; set; } = true;       // clicks/scroll count as activity (movement never does)
@@ -90,6 +90,8 @@ internal sealed class TrayApp : ApplicationContext
     double _activeStreak;
     bool _locked;
     Task _switchChain = Task.CompletedTask;
+    bool _loggedAudioHold;
+    long _tickCount;
 
     const double TickSeconds = 0.5;
 
@@ -151,6 +153,8 @@ internal sealed class TrayApp : ApplicationContext
 
     void Tick()
     {
+        if (++_tickCount % 4 == 0) SyncWithReality();
+
         double idle = Idle.Seconds();
 
         // Deliberate input (keys, clicks, scroll; never plain mouse movement) in each tick,
@@ -177,9 +181,20 @@ internal sealed class TrayApp : ApplicationContext
         }
         else
         {
-            // Walked away / on your phone, and nothing is playing on the PC
-            if (idle >= _cfg.IdleSecondsToRelease && !pcPlaying)
-                SwitchTo(Target.Phone, $"PC idle {idle:0}s");
+            // Optional: walked away and the PC is completely silent. Off by default; never fires while
+            // any app is using audio (Discord call, paused-but-open stream, game, mic in use).
+            if (_cfg.IdleSecondsToRelease > 0 && idle >= _cfg.IdleSecondsToRelease && !pcPlaying)
+            {
+                if (BtAudio.AnyAudioActive(out string where))
+                {
+                    if (!_loggedAudioHold) { Log.Write($"Idle {idle:0}s but audio active on '{where}', keeping PC"); _loggedAudioHold = true; }
+                }
+                else
+                {
+                    SwitchTo(Target.Phone, $"PC idle {idle:0}s");
+                }
+            }
+            else _loggedAudioHold = false;
         }
     }
 
@@ -271,9 +286,7 @@ internal sealed class TrayApp : ApplicationContext
         if (manual) _holdUntil = DateTime.UtcNow.AddMinutes(_cfg.ManualHoldMinutes);
 
         string label = target == Target.Pc ? "PC" : "phone";
-        _statusItem.Text = $"Using: {label}";
-        _tray.Text = $"XM5 Switcher: {label}";
-        _tray.Icon = target == Target.Pc ? _iconPc : _iconPhone;
+        UpdateUi(target);
 
         string name = _cfg.DeviceName;
         // Chain switches so they run strictly in order; the last request always wins.
@@ -295,6 +308,32 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     // ---------- UI helpers ----------
+
+    void UpdateUi(Target target)
+    {
+        string label = target == Target.Pc ? "PC" : "phone";
+        _statusItem.Text = $"Using: {label}";
+        _tray.Text = $"XM5 Switcher: {label}";
+        _tray.Icon = target == Target.Pc ? _iconPc : _iconPhone;
+    }
+
+    /// <summary>
+    /// Keeps the app's idea of who has the headphones in line with reality, e.g. after startup, after
+    /// connecting/disconnecting from Windows' own Bluetooth or Sound settings, or if the headphones drop.
+    /// Only looks at the PC's audio link; it doesn't send any commands.
+    /// </summary>
+    void SyncWithReality()
+    {
+        if ((DateTime.UtcNow - _lastSwitch).TotalSeconds < 6) return;   // let our own switches settle
+        bool? pcLink = BtAudio.PcHasAudioLink(_cfg.DeviceName);
+        if (pcLink is null) return;
+        var actual = pcLink.Value ? Target.Pc : Target.Phone;
+        if (actual == _state) return;
+
+        Log.Write($"Sync: PC audio link is {(pcLink.Value ? "up" : "down")}, app thought {_state}; now {actual}");
+        _state = actual;
+        UpdateUi(actual);
+    }
 
     void Notify(string msg)
     {
